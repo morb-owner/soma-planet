@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SOMA PLANET — كوكب سوما</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0B0B1F; font-family: 'Segoe UI', Tahoma, sans-serif; color: #F4F4FF; }
+    #renderCanvas { width: 100%; height: 100%; touch-action: none; display: block; }
+    #loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #0B0B1F; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+    #loading h1 { font-size: 2.5rem; margin-bottom: 1rem; color: #8957FF; text-shadow: 0 0 20px #8957FF; }
+    #loading .bar { width: 240px; height: 6px; background: #171B38; border-radius: 3px; overflow: hidden; }
+    #loading .bar-fill { height: 100%; background: linear-gradient(90deg, #8957FF, #43B9FF); width: 0%; transition: width 0.3s; }
+    #loading p { margin-top: 1rem; font-size: 0.9rem; color: #B0B0D0; }
+    #hud { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; z-index: 10; pointer-events: none; }
+    #hud-left { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+    #hud-right { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+    .hud-pill { background: rgba(23, 27, 56, 0.8); backdrop-filter: blur(8px); border: 1px solid rgba(137, 87, 255, 0.3); border-radius: 20px; padding: 6px 12px; display: flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+    .hud-pill .icon { font-size: 1rem; }
+    .hud-pill .value { font-weight: 700; color: #FFC857; }
+    #xpBar { position: fixed; top: 50px; left: 10px; right: 10px; height: 4px; background: rgba(23, 27, 56, 0.8); border-radius: 2px; z-index: 10; overflow: hidden; }
+    #xpFill { height: 100%; background: linear-gradient(90deg, #8957FF, #43B9FF); width: 0%; transition: width 0.3s; }
+    #messageBox { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(23, 27, 56, 0.9); backdrop-filter: blur(12px); border: 1px solid rgba(137, 87, 255, 0.4); border-radius: 16px; padding: 12px 20px; max-width: 90%; z-index: 20; text-align: center; font-size: 0.9rem; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+    #messageBox.show { opacity: 1; }
+    #joystick { position: fixed; bottom: 30px; left: 30px; width: 100px; height: 100px; z-index: 15; }
+    #jumpBtn { position: fixed; bottom: 30px; right: 30px; width: 60px; height: 60px; z-index: 15; border-radius: 50%; background: rgba(137, 87, 255, 0.7); border: 2px solid #8957FF; color: #fff; font-size: 1.2rem; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    #interactBtn { position: fixed; bottom: 100px; right: 30px; width: 50px; height: 50px; z-index: 15; border-radius: 50%; background: rgba(67, 185, 255, 0.7); border: 2px solid #43B9FF; color: #fff; font-size: 1rem; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <h1>SOMA PLANET</h1>
+    <div class="bar"><div class="bar-fill" id="loadBar"></div></div>
+    <p>جاري تحميل كوكب سوما...</p>
+  </div>
+  <canvas id="renderCanvas"></canvas>
+  <div id="hud">
+    <div id="hud-left">
+      <div class="hud-pill"><span class="icon">⭐</span><span class="value" id="levelVal">1</span></div>
+      <div class="hud-pill"><span class="icon">🪙</span><span class="value" id="coinsVal">0</span></div>
+    </div>
+    <div id="hud-right">
+      <div class="hud-pill"><span class="icon">❤️</span><span class="value" id="hpVal">100</span></div>
+      <div class="hud-pill"><span class="icon">🗺️</span></div>
+    </div>
+  </div>
+  <div id="xpBar"><div id="xpFill"></div></div>
+  <div id="messageBox"></div>
+  <div id="joystick"></div>
+  <div id="jumpBtn">↑</div>
+  <div id="interactBtn">E</div>
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/gui/babylon.gui.min.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+  <script>
+    // Game will be initialized here
+    const canvas = document.getElementById('renderCanvas');
+    const engine = new BABYLON.Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
+    const scene = new BABYLON.Scene(engine);
+    scene.clearColor = new BABYLON.Color4(0.043, 0.047, 0.122, 1);
+
+    // Camera
+    const camera = new BABYLON.ArcRotateCamera('camera', -Math.PI/2, Math.PI/2.5, 15, new BABYLON.Vector3(0,0,0), scene);
+    camera.lowerRadiusLimit = 5;
+    camera.upperRadiusLimit = 40;
+    camera.attachControl(canvas, true);
+
+    // Lighting
+    const hemi = new BABYLON.HemisphericLight('hemi', new BABYLON.Vector3(0,1,0), scene);
+    hemi.intensity = 0.6;
+    hemi.diffuse = new BABYLON.Color3(0.7, 0.8, 1.0);
+    hemi.groundColor = new BABYLON.Color3(0.2, 0.2, 0.4);
+
+    const dirLight = new BABYLON.DirectionalLight('dir', new BABYLON.Vector3(-1,-2,-1), scene);
+    dirLight.intensity = 0.8;
+    dirLight.diffuse = new BABYLON.Color3(1, 0.95, 0.8);
+
+    // Ground
+    const ground = BABYLON.MeshBuilder.CreateGround('ground', { width: 200, height: 200, subdivisions: 20 }, scene);
+    const groundMat = new BABYLON.StandardMaterial('groundMat', scene);
+    groundMat.diffuseColor = new BABYLON.Color3(0.1, 0.12, 0.2);
+    groundMat.specularColor = new BABYLON.Color3(0.1, 0.1, 0.2);
+    ground.material = groundMat;
+    ground.receiveShadows = true;
+
+    // Player (sphere for now)
+    const player = BABYLON.MeshBuilder.CreateSphere('player', { diameter: 1.5, segments: 16 }, scene);
+    player.position = new BABYLON.Vector3(0, 0.75, 0);
+    const playerMat = new BABYLON.StandardMaterial('playerMat', scene);
+    playerMat.diffuseColor = new BABYLON.Color3(0.5, 0.3, 1.0);
+    playerMat.emissiveColor = new BABYLON.Color3(0.2, 0.1, 0.5);
+    player.material = playerMat;
+
+    // Sky
+    const sky = BABYLON.MeshBuilder.CreateSphere('sky', { diameter: 500, segments: 32 }, scene);
+    sky.infiniteDistance = true;
+    const skyMat = new BABYLON.StandardMaterial('skyMat', scene);
+    skyMat.backFaceCulling = false;
+    skyMat.emissiveColor = new BABYLON.Color3(0.05, 0.05, 0.15);
+    skyMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+    sky.material = skyMat;
+
+    // Stars
+    const starCount = 2000;
+    const starPositions = [];
+    for (let i = 0; i < starCount; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const r = 200 + Math.random() * 50;
+      starPositions.push(new BABYLON.Vector3(
+        r * Math.sin(phi) * Math.cos(theta),
+        r * Math.cos(phi),
+        r * Math.sin(phi) * Math.sin(theta)
+      ));
+    }
+    const starMesh = BABYLON.MeshBuilder.CreatePointCloud('stars', { points: starPositions }, scene);
+    const starMat = new BABYLON.StandardMaterial('starMat', scene);
+    starMat.emissiveColor = new BABYLON.Color3(1, 1, 1);
+    starMat.disableLighting = true;
+    starMesh.material = starMat;
+    starMesh.infiniteDistance = true;
+
+    // Movement
+    const keys = {};
+    window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+    window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+    let velocity = new BABYLON.Vector3(0, 0, 0);
+    const speed = 0.1;
+    const gravity = -0.01;
+
+    // Game state
+    let xp = 0, level = 1, coins = 0, hp = 100;
+    const XP_PER_LEVEL = 100;
+    const devMessages = [
+      "سوما، كل خطوة جديدة في رحلتك تستحق الاحتفال. أتمنى أن تكون أيامك جميلة دائمًا.",
+      "وصلتِ إلى أول تحدٍ كبير! أنا فخور بكل تقدم تحققينه، استمري يا سوما.",
+      "عشرة مستويات من المغامرة! أتمنى أن تظل ابتسامتك أجمل مكافأة في هذه الرحلة.",
+      "العالم أكبر مما تتخيلين، وهناك دائمًا شيء جميل ينتظرك في الطريق.",
+      "هذه ليست نهاية الرحلة يا سوما، إنها بداية فصل جديد من المغامرات.",
+      "أنا أحبك جداً يا سوما 🌚♥",
+      "أنت أغلى كوكب في قلبي يا سوما ✨",
+    ];
+
+    function showMessage(text) {
+      const box = document.getElementById('messageBox');
+      box.textContent = text;
+      box.classList.add('show');
+      setTimeout(() => box.classList.remove('show'), 4000);
+    }
+
+    function addXP(amount) {
+      xp += amount;
+      const newLevel = 1 + Math.floor(xp / XP_PER_LEVEL);
+      if (newLevel > level) {
+        level = newLevel;
+        coins += level * 10;
+        showMessage(devMessages[(level - 1) % devMessages.length]);
+        document.getElementById('levelVal').textContent = level;
+      }
+      const curXP = xp % XP_PER_LEVEL;
+      document.getElementById('xpFill').style.width = (curXP / XP_PER_LEVEL * 100) + '%';
+      document.getElementById('coinsVal').textContent = coins;
+    }
+
+    // Render loop
+    engine.runRenderLoop(() => {
+      // Movement
+      let dx = 0, dz = 0;
+      if (keys['w'] || keys['arrowup']) dz += 1;
+      if (keys['s'] || keys['arrowdown']) dz -= 1;
+      if (keys['a'] || keys['arrowleft']) dx -= 1;
+      if (keys['d'] || keys['arrowright']) dx += 1;
+
+      if (dx !== 0 || dz !== 0) {
+        const len = Math.sqrt(dx*dx + dz*dz);
+        dx /= len; dz /= len;
+        player.position.x += dx * speed;
+        player.position.z += dz * speed;
+        // Face direction
+        const angle = Math.atan2(dx, dz);
+        player.rotation.y = angle;
+      }
+
+      // Gravity
+      velocity.y += gravity;
+      player.position.y += velocity.y;
+      if (player.position.y < 0.75) {
+        player.position.y = 0.75;
+        velocity.y = 0;
+      }
+
+      // Camera follow
+      camera.target = player.position.clone();
+      camera.radius = 15;
+
+      scene.render();
+    });
+
+    window.addEventListener('resize', () => engine.resize());
+
+    // Loading complete
+    setTimeout(() => {
+      document.getElementById('loadBar').style.width = '100%';
+      setTimeout(() => {
+        const loading = document.getElementById('loading');
+        loading.style.opacity = '0';
+        loading.style.transition = 'opacity 0.5s';
+        setTimeout(() => loading.remove(), 500);
+      }, 300);
+    }, 1000);
+
+    // Show welcome message
+    setTimeout(() => {
+      showMessage("مرحباً يا سوما! استكشفي كوكبك 🌌");
+    }, 2000);
+
+    // Add some XP on start
+    setTimeout(() => addXP(50), 3000);
+  </script>
+</body>
+</html>
